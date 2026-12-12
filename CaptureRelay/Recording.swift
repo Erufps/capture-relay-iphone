@@ -102,7 +102,7 @@ struct Recording: Identifiable {
         return components.url
     }
 
-    func embeddedURL(seconds: Double?) -> URL? {
+    func embeddedURL(seconds: Double?, origin: URL) -> URL? {
         guard canPlayInApp, Self.validID(id) else { return nil }
         var url = URLComponents()
         url.scheme = "https"
@@ -110,7 +110,9 @@ struct Recording: Identifiable {
         url.path = "/embed/" + id
         url.queryItems = [
             URLQueryItem(name: "playsinline", value: "1"),
-            URLQueryItem(name: "hl", value: "ja")
+            URLQueryItem(name: "hl", value: "ja"),
+            URLQueryItem(name: "enablejsapi", value: "1"),
+            URLQueryItem(name: "origin", value: origin.absoluteString)
         ]
         if let seconds, seconds.isFinite, (0...604_800).contains(seconds) {
             url.queryItems?.append(URLQueryItem(name: "start", value: String(Int(seconds.rounded(.down)))))

@@ -223,18 +223,18 @@ private struct RecordingCard: View {
             if metadata.events.isEmpty {
                 Text("イベント記録なし").font(.caption).foregroundStyle(.secondary)
             } else {
-                timeline
+                RecordingTimeline(metadata: metadata, accent: accent)
                 ScrollView(.horizontal) {
                     HStack(spacing: 7) {
                         ForEach(Array(metadata.events.enumerated()), id: \.offset) { entry in
                             let marker = entry.element
                             if recording.canPlayInApp {
-                                Button { play(marker.seconds) } label: { markerLabel(marker) }
+                                Button { play(marker.seconds) } label: { MarkerLabel(marker: marker) }
                                     .buttonStyle(.plain)
-                                    .foregroundStyle(markerColor(marker.kind))
+                                    .foregroundStyle(marker.kind.tint(accent))
                             } else if let url = recording.youtubeURL(seconds: marker.seconds) {
-                                Link(destination: url) { markerLabel(marker) }
-                                    .foregroundStyle(markerColor(marker.kind))
+                                Link(destination: url) { MarkerLabel(marker: marker) }
+                                    .foregroundStyle(marker.kind.tint(accent))
                             }
                         }
                     }
@@ -250,21 +250,69 @@ private struct RecordingCard: View {
         .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.white.opacity(0.12)) }
     }
 
-    private var timeline: some View {
+}
+
+private extension SceneMarker.Kind {
+    func tint(_ accent: Color) -> Color {
+        switch self {
+        case .death, .knockedOut: .pink
+        case .assist: .mint
+        case .knockdown: .orange
+        case .kill, .bookmark: accent
+        }
+    }
+}
+
+private struct MarkerLabel: View {
+    let marker: SceneMarker
+    var selected = false
+
+    var body: some View {
+        Label("\(marker.kind.label) \(SceneMarker.timeLabel(marker.seconds))", systemImage: marker.kind.symbol)
+            .font(.subheadline)
+            .padding(.horizontal, 10).frame(minHeight: 44)
+            .background(.white.opacity(selected ? 0.20 : 0.07), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct RecordingTimeline: View {
+    let metadata: RecordingMetadata
+    let accent: Color
+    var selected: Int? = nil
+    var onSelect: ((Int) -> Void)? = nil
+
+    var body: some View {
         VStack(spacing: 3) {
             GeometryReader { proxy in
-                let width = max(0, proxy.size.width - 16)
-                ZStack(alignment: .bottomLeading) {
+                let inset: CGFloat = 9
+                let width = max(0, proxy.size.width - 2 * inset)
+                let duration = max(1, metadata.duration)
+                let markerHeight = proxy.size.height - 13
+                let track = ZStack(alignment: .bottomLeading) {
                     Capsule().fill(.white.opacity(0.25)).frame(height: 3)
-                    ForEach(Array(metadata.events.enumerated()), id: \.offset) { entry in
-                        let marker = entry.element
-                        Image(systemName: marker.kind.symbol).font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(markerColor(marker.kind))
-                            .position(x: 8 + width * CGFloat(marker.seconds / max(1, metadata.duration)), y: 10)
+                    ForEach(Array(metadata.events.enumerated()), id: \.offset) { index, marker in
+                        let isSelected = selected == index
+                        Image(systemName: marker.kind.symbol)
+                            .font(.system(size: isSelected ? 16 : 11, weight: .bold))
+                            .foregroundStyle(isSelected ? Color.white : marker.kind.tint(accent))
+                            .position(x: inset + width * CGFloat(marker.seconds / duration), y: markerHeight)
+                            .zIndex(isSelected ? 1 : 0)
                     }
                 }
+                if let onSelect {
+                    track.contentShape(Rectangle()).gesture(SpatialTapGesture().onEnded { tap in
+                        guard width > 0 else { return }
+                        let seconds = Double((tap.location.x - inset) / width) * duration
+                        guard let nearest = metadata.events.indices.min(by: {
+                            abs(metadata.events[$0].seconds - seconds) < abs(metadata.events[$1].seconds - seconds)
+                        }) else { return }
+                        onSelect(nearest)
+                    })
+                } else {
+                    track
+                }
             }
-            .frame(height: 23)
+            .frame(height: onSelect == nil ? 23 : 44)
             HStack {
                 Text("0:00")
                 Spacer()
@@ -275,22 +323,6 @@ private struct RecordingCard: View {
         }
         .accessibilityHidden(true)
     }
-
-    private func markerLabel(_ marker: SceneMarker) -> some View {
-        Label("\(marker.kind.label) \(SceneMarker.timeLabel(marker.seconds))", systemImage: marker.kind.symbol)
-            .font(.subheadline)
-            .padding(.horizontal, 10).frame(minHeight: 44)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func markerColor(_ kind: SceneMarker.Kind) -> Color {
-        switch kind {
-        case .death, .knockedOut: .pink
-        case .assist: .mint
-        case .knockdown: .orange
-        case .kill, .bookmark: accent
-        }
-    }
 }
 
 private struct PlaybackRequest: Identifiable {
@@ -299,26 +331,68 @@ private struct PlaybackRequest: Identifiable {
     let seconds: Double?
 }
 
+private struct MarkerSeek: Equatable {
+    let id = UUID()
+    let seconds: Double
+}
+
 private struct PlaybackScreen: View {
     let request: PlaybackRequest
     @Environment(\.dismiss) private var dismiss
+    @State private var selected: Int?
+    @State private var seek: MarkerSeek?
+    private let accent = Color(red: 0.73, green: 0.66, blue: 1)
+
+    private var metadata: RecordingMetadata { request.recording.metadata }
+    private var position: Double? { seek?.seconds ?? request.seconds }
+
+    private func choose(_ index: Int) {
+        selected = index
+        seek = MarkerSeek(seconds: metadata.events[index].seconds)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if let embed = request.recording.embeddedURL(seconds: request.seconds) {
-                        Color.black
-                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                            .frame(minHeight: 200)
-                            .overlay { YouTubeWebPlayer(url: embed) }
-                    }
+                VStack(alignment: .leading, spacing: 12) {
+                    Color.black
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .frame(minHeight: 200)
+                        .overlay {
+                            YouTubeWebPlayer(recording: request.recording, start: request.seconds, seek: seek)
+                        }
                     Text(request.recording.title).font(.headline)
-                    if let seconds = request.seconds {
-                        Text("開始位置 \(SceneMarker.timeLabel(seconds))")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                    if !metadata.events.isEmpty {
+                        Text("シーンマーカー").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        RecordingTimeline(metadata: metadata, accent: accent, selected: selected, onSelect: choose)
+                        ScrollViewReader { scroll in
+                            ScrollView(.horizontal) {
+                                HStack(spacing: 7) {
+                                    ForEach(Array(metadata.events.enumerated()), id: \.offset) { index, marker in
+                                        Button { choose(index) } label: {
+                                            MarkerLabel(marker: marker, selected: index == selected)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .foregroundStyle(marker.kind.tint(accent))
+                                        .accessibilityAddTraits(index == selected ? .isSelected : [])
+                                        .id(index)
+                                    }
+                                }
+                            }
+                            .onChange(of: selected, initial: true) { _, index in
+                                if let index { scroll.scrollTo(index, anchor: .center) }
+                            }
+                        }
+                        if metadata.truncated {
+                            Text("一部のマーカーを省略しています。").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Text("イベント記録なし").font(.caption).foregroundStyle(.secondary)
                     }
-                    if let external = request.recording.youtubeURL(seconds: request.seconds) {
+                    if let position {
+                        Text("指定位置 \(SceneMarker.timeLabel(position))").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let external = request.recording.youtubeURL(seconds: position) {
                         Link("YouTube で開く", destination: external)
                     }
                 }
@@ -334,32 +408,104 @@ private struct PlaybackScreen: View {
                 }
             }
         }
+        .onAppear {
+            if let seconds = request.seconds {
+                selected = metadata.events.firstIndex { $0.seconds == seconds }
+            }
+        }
     }
 }
 
 private struct YouTubeWebPlayer: UIViewRepresentable {
-    let url: URL
+    let recording: Recording
+    let start: Double?
+    let seek: MarkerSeek?
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        private var pending: MarkerSeek?
+        private var finished = false
+
+        func send(_ seek: MarkerSeek?, to player: WKWebView) {
+            guard let seek, seek != pending, seek.seconds.isFinite else { return }
+            pending = seek
+            if finished { flush(to: player) }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            finished = true
+            flush(to: webView)
+        }
+
+        private func flush(to player: WKWebView) {
+            guard let pending else { return }
+            player.evaluateJavaScript("window.captureRelaySeek(\(pending.seconds))", completionHandler: nil)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
         let settings = WKWebViewConfiguration()
         settings.allowsInlineMediaPlayback = true
         settings.websiteDataStore = .nonPersistent()
         let player = WKWebView(frame: .zero, configuration: settings)
+        player.navigationDelegate = context.coordinator
         player.isOpaque = false
         player.backgroundColor = .black
         player.scrollView.backgroundColor = .black
-        var request = URLRequest(url: url)
-        if let bundleID = Bundle.main.bundleIdentifier {
-            request.setValue("https://" + bundleID.lowercased(), forHTTPHeaderField: "Referer")
+        if let bundleID = Bundle.main.bundleIdentifier,
+           let origin = URL(string: "https://" + bundleID.lowercased()),
+           let url = recording.embeddedURL(seconds: start, origin: origin) {
+            player.loadHTMLString(Self.playerPage(embed: url), baseURL: origin)
         }
-        player.load(request)
         return player
     }
 
-    func updateUIView(_ player: WKWebView, context: Context) {}
+    func updateUIView(_ player: WKWebView, context: Context) {
+        context.coordinator.send(seek, to: player)
+    }
 
-    static func dismantleUIView(_ player: WKWebView, coordinator: ()) {
+    static func dismantleUIView(_ player: WKWebView, coordinator: Coordinator) {
+        player.navigationDelegate = nil
         player.stopLoading()
         player.loadHTMLString("", baseURL: nil)
+    }
+
+    private static func playerPage(embed: URL) -> String {
+        let src = embed.absoluteString.replacingOccurrences(of: "&", with: "&amp;")
+        return """
+        <!doctype html>
+        <html lang="ja"><head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="referrer" content="strict-origin-when-cross-origin">
+        <style>html,body,iframe{width:100%;height:100%;margin:0;border:0;background:#000}iframe{display:block}</style>
+        </head><body>
+        <iframe id="youtube" title="YouTube 動画プレーヤー" src="\(src)" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+        <script>
+        let playback;
+        let ready = false;
+        let pending;
+        window.captureRelaySeek = (seconds) => {
+          if (!Number.isFinite(seconds) || seconds < 0) return;
+          if (ready) playback.seekTo(seconds, true);
+          else pending = seconds;
+        };
+        window.onYouTubeIframeAPIReady = () => {
+          playback = new YT.Player('youtube', {events: {
+            onReady: (event) => {
+              playback = event.target;
+              ready = true;
+              if (pending !== undefined) {
+                playback.seekTo(pending, true);
+                pending = undefined;
+              }
+            }
+          }});
+        };
+        </script>
+        <script async src="https://www.youtube.com/iframe_api"></script>
+        </body></html>
+        """
     }
 }
