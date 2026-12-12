@@ -1,6 +1,7 @@
 import GoogleSignIn
 import SwiftUI
 import UIKit
+import WebKit
 
 @main
 struct CaptureRelayApp: App {
@@ -122,6 +123,7 @@ final class LibraryModel: ObservableObject {
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     @State private var game: String?
+    @State private var playback: PlaybackRequest?
     private let accent = Color(red: 0.73, green: 0.66, blue: 1)
 
     private var games: [String] {
@@ -159,7 +161,9 @@ struct LibraryView: View {
                         .accessibilityLabel("ゲームで絞り込む")
                     }
                     ForEach(visibleRecordings) { recording in
-                        RecordingCard(recording: recording, accent: accent)
+                        RecordingCard(recording: recording, accent: accent) { seconds in
+                            playback = PlaybackRequest(recording: recording, seconds: seconds)
+                        }
                     }
                 }
                 .padding()
@@ -168,6 +172,9 @@ struct LibraryView: View {
             }
             .background(Color(red: 0.065, green: 0.07, blue: 0.11))
             .navigationTitle("録画ライブラリ")
+            .fullScreenCover(item: $playback) { request in
+                PlaybackScreen(request: request)
+            }
             .toolbar {
                 if model.connected {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -195,6 +202,7 @@ struct LibraryView: View {
 private struct RecordingCard: View {
     let recording: Recording
     let accent: Color
+    let play: (Double?) -> Void
 
     private var metadata: RecordingMetadata { recording.metadata }
 
@@ -203,7 +211,11 @@ private struct RecordingCard: View {
             Text(recording.title).font(.headline).accessibilityAddTraits(.isHeader)
             Text("\(recording.visibility.label) · \(metadata.game) · \(metadata.recorded.replacingOccurrences(of: "T", with: " "))")
                 .font(.caption).foregroundStyle(.secondary)
-            if let url = recording.youtubeURL() {
+            if recording.canPlayInApp {
+                Button { play(nil) } label: { Label("再生", systemImage: "play.fill") }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+            } else if let url = recording.youtubeURL() {
                 Link(destination: url) { Label("YouTube で再生", systemImage: "play.fill") }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -216,14 +228,13 @@ private struct RecordingCard: View {
                     HStack(spacing: 7) {
                         ForEach(Array(metadata.events.enumerated()), id: \.offset) { entry in
                             let marker = entry.element
-                            if let url = recording.youtubeURL(seconds: marker.seconds) {
-                                Link(destination: url) {
-                                    Label("\(marker.kind.label) \(SceneMarker.timeLabel(marker.seconds))", systemImage: marker.kind.symbol)
-                                        .font(.subheadline)
-                                        .padding(.horizontal, 10).frame(minHeight: 44)
-                                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
-                                }
-                                .foregroundStyle(markerColor(marker.kind))
+                            if recording.canPlayInApp {
+                                Button { play(marker.seconds) } label: { markerLabel(marker) }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(markerColor(marker.kind))
+                            } else if let url = recording.youtubeURL(seconds: marker.seconds) {
+                                Link(destination: url) { markerLabel(marker) }
+                                    .foregroundStyle(markerColor(marker.kind))
                             }
                         }
                     }
@@ -265,6 +276,13 @@ private struct RecordingCard: View {
         .accessibilityHidden(true)
     }
 
+    private func markerLabel(_ marker: SceneMarker) -> some View {
+        Label("\(marker.kind.label) \(SceneMarker.timeLabel(marker.seconds))", systemImage: marker.kind.symbol)
+            .font(.subheadline)
+            .padding(.horizontal, 10).frame(minHeight: 44)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+    }
+
     private func markerColor(_ kind: SceneMarker.Kind) -> Color {
         switch kind {
         case .death, .knockedOut: .pink
@@ -272,5 +290,76 @@ private struct RecordingCard: View {
         case .knockdown: .orange
         case .kill, .bookmark: accent
         }
+    }
+}
+
+private struct PlaybackRequest: Identifiable {
+    let id = UUID()
+    let recording: Recording
+    let seconds: Double?
+}
+
+private struct PlaybackScreen: View {
+    let request: PlaybackRequest
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let embed = request.recording.embeddedURL(seconds: request.seconds) {
+                        Color.black
+                            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                            .frame(minHeight: 200)
+                            .overlay { YouTubeWebPlayer(url: embed) }
+                    }
+                    Text(request.recording.title).font(.headline)
+                    if let seconds = request.seconds {
+                        Text("開始位置 \(SceneMarker.timeLabel(seconds))")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if let external = request.recording.youtubeURL(seconds: request.seconds) {
+                        Link("YouTube で開く", destination: external)
+                    }
+                }
+                .frame(maxWidth: 850)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
+            }
+            .navigationTitle("録画の再生")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct YouTubeWebPlayer: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> WKWebView {
+        let settings = WKWebViewConfiguration()
+        settings.allowsInlineMediaPlayback = true
+        settings.websiteDataStore = .nonPersistent()
+        let player = WKWebView(frame: .zero, configuration: settings)
+        player.isOpaque = false
+        player.backgroundColor = .black
+        player.scrollView.backgroundColor = .black
+        var request = URLRequest(url: url)
+        if let bundleID = Bundle.main.bundleIdentifier {
+            request.setValue("https://" + bundleID.lowercased(), forHTTPHeaderField: "Referer")
+        }
+        player.load(request)
+        return player
+    }
+
+    func updateUIView(_ player: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ player: WKWebView, coordinator: ()) {
+        player.stopLoading()
+        player.loadHTMLString("", baseURL: nil)
     }
 }

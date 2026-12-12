@@ -79,6 +79,9 @@ struct Recording: Identifiable {
     let title: String
     let metadata: RecordingMetadata
     let visibility: Visibility
+    let embeddable: Bool
+
+    var canPlayInApp: Bool { visibility == .unlisted && embeddable }
 
     static func validID(_ id: String) -> Bool {
         id.utf8.count == 11 && id.utf8.allSatisfy {
@@ -98,4 +101,21 @@ struct Recording: Identifiable {
         }
         return components.url
     }
+
+    func embeddedURL(seconds: Double?) -> URL? {
+        guard canPlayInApp, Self.validID(id) else { return nil }
+        var url = URLComponents()
+        url.scheme = "https"
+        url.host = "www.youtube.com"
+        url.path = "/embed/" + id
+        url.queryItems = [
+            URLQueryItem(name: "playsinline", value: "1"),
+            URLQueryItem(name: "hl", value: "ja")
+        ]
+        if let seconds, seconds.isFinite, (0...604_800).contains(seconds) {
+            url.queryItems?.append(URLQueryItem(name: "start", value: String(Int(seconds.rounded(.down)))))
+        }
+        return url.url
+    }
+
 }

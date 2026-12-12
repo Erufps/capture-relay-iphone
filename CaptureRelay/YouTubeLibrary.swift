@@ -49,7 +49,10 @@ struct YouTubeLibrary {
             let title: String
             let description: String
         }
-        struct Status: Decodable { let privacyStatus: String }
+        struct Status: Decodable {
+            let privacyStatus: String
+            let embeddable: Bool?
+        }
         let id: String
         let snippet: Snippet?
         let status: Status?
@@ -117,7 +120,10 @@ struct YouTubeLibrary {
                           Recording.validID(video.id),
                           let details = video.snippet, details.channelId == channel.id,
                           let metadata = RecordingMetadata.extract(from: details.description) else { continue }
-                    recordings[video.id] = Recording(id: video.id, title: details.title, metadata: metadata, visibility: visibility)
+                    recordings[video.id] = Recording(
+                        id: video.id, title: details.title, metadata: metadata,
+                        visibility: visibility, embeddable: status.embeddable ?? true
+                    )
                 }
             }
             pageToken = page.nextPageToken

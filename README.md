@@ -1,6 +1,6 @@
 # Capture Relay iPhone版
 
-iOS 17以降のiPhone向けのSwiftUIアプリです。Windows版がYouTubeに同期した非公開・限定公開の録画を取得し、ゲーム別に絞り込めます。キルなどのイベントを選ぶと、再生時刻を指定して公式YouTubeを開きます。同期済みの録画を取得する際はWindows PCの電源やGitHub Pagesを必要としません。
+iOS 17以降のiPhone向けのSwiftUIアプリです。Windows版がYouTubeに同期した非公開・限定公開の録画を取得し、ゲーム別に絞り込めます。限定公開で埋め込みが許可された録画は、アプリに組み込んだ公式YouTubeプレーヤーで再生します。キルなどのイベントを選ぶと開始位置を指定できます。非公開や埋め込み不可の録画は公式YouTubeで開きます。同期済みの録画を取得する際はWindows PCの電源やGitHub Pagesを必要としません。
 
 ## Macで準備する
 
