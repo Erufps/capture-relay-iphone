@@ -1,0 +1,4 @@
+// Register this bundle ID as an iOS OAuth client in the same Google Cloud project.
+PRODUCT_BUNDLE_IDENTIFIER = com.capture-relay.ios
+GOOGLE_IOS_CLIENT_ID = REPLACE_ME.apps.googleusercontent.com
+GOOGLE_IOS_CALLBACK_SCHEME = com.googleusercontent.apps.REPLACE_ME

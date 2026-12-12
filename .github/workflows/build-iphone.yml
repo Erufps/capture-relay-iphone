@@ -1,0 +1,53 @@
+name: Build Capture Relay iPhone IPA
+on:
+  workflow_dispatch:
+    inputs:
+      ios_client_id:
+        description: Google Cloud iOS OAuth client ID
+        required: true
+        type: string
+      bundle_id:
+        description: Bundle ID registered on the Google iOS OAuth client
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      IOS_CLIENT_ID: ${{ inputs.ios_client_id }}
+      IOS_BUNDLE_ID: ${{ inputs.bundle_id }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build for a physical iPhone without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$IOS_CLIENT_ID" =~ ^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$ ]]
+          [[ "$IOS_BUNDLE_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]
+          callback="com.googleusercontent.apps.${IOS_CLIENT_ID%.apps.googleusercontent.com}"
+          xcodebuild build -project CaptureRelay.xcodeproj -scheme CaptureRelay \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/CaptureRelay-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            "PRODUCT_BUNDLE_IDENTIFIER=$IOS_BUNDLE_ID" \
+            "GOOGLE_IOS_CLIENT_ID=$IOS_CLIENT_ID" \
+            "GOOGLE_IOS_CALLBACK_SCHEME=$callback"
+          app="$RUNNER_TEMP/CaptureRelay-build/Build/Products/Release-iphoneos/CaptureRelay.app"
+          test -f "$app/CaptureRelay"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "$IOS_BUNDLE_ID"
+          test "$(plutil -extract GIDClientID raw "$app/Info.plist")" = "$IOS_CLIENT_ID"
+          test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$app/Info.plist")" = "$callback"
+          mkdir Payload
+          ditto "$app" Payload/CaptureRelay.app
+          ditto -c -k --sequesterRsrc --keepParent Payload CaptureRelay-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CaptureRelay-unsigned-ipa
+          path: CaptureRelay-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
