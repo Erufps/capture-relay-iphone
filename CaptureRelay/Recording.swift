@@ -17,7 +17,7 @@ struct SceneMarker: Decodable {
 
         var symbol: String {
             switch self {
-            case .kill: "sparkle"
+            case .kill: "scope"
             case .death: "xmark.circle.fill"
             case .assist: "plus.circle.fill"
             case .knockdown: "arrow.down.right.circle.fill"

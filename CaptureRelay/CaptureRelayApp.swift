@@ -212,13 +212,11 @@ private struct RecordingCard: View {
             Text("\(recording.visibility.label) · \(metadata.game) · \(metadata.recorded.replacingOccurrences(of: "T", with: " "))")
                 .font(.caption).foregroundStyle(.secondary)
             if recording.canPlayInApp {
-                Button { play(nil) } label: { Label("再生", systemImage: "play.fill") }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                Button { play(nil) } label: { PlaybackButtonLabel("再生", icon: "play.fill", accent: accent, primary: true) }
+                    .buttonStyle(.plain)
             } else if let url = recording.youtubeURL() {
-                Link(destination: url) { Label("YouTube で再生", systemImage: "play.fill") }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                Link(destination: url) { PlaybackButtonLabel("YouTube で再生", icon: "arrow.up.right", accent: accent) }
+                    .buttonStyle(.plain)
             }
             if metadata.events.isEmpty {
                 Text("イベント記録なし").font(.caption).foregroundStyle(.secondary)
@@ -229,12 +227,11 @@ private struct RecordingCard: View {
                         ForEach(Array(metadata.events.enumerated()), id: \.offset) { entry in
                             let marker = entry.element
                             if recording.canPlayInApp {
-                                Button { play(marker.seconds) } label: { MarkerLabel(marker: marker) }
+                                Button { play(marker.seconds) } label: { MarkerLabel(marker: marker, accent: accent) }
                                     .buttonStyle(.plain)
-                                    .foregroundStyle(marker.kind.tint(accent))
                             } else if let url = recording.youtubeURL(seconds: marker.seconds) {
-                                Link(destination: url) { MarkerLabel(marker: marker) }
-                                    .foregroundStyle(marker.kind.tint(accent))
+                                Link(destination: url) { MarkerLabel(marker: marker, accent: accent) }
+                                    .buttonStyle(.plain)
                             }
                         }
                     }
@@ -263,65 +260,154 @@ private extension SceneMarker.Kind {
     }
 }
 
+private struct PlaybackButtonLabel: View {
+    let title: String
+    let icon: String
+    let accent: Color
+    let primary: Bool
+
+    init(_ title: String, icon: String, accent: Color, primary: Bool = false) {
+        self.title = title
+        self.icon = icon
+        self.accent = accent
+        self.primary = primary
+    }
+
+    var body: some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.semibold))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .foregroundStyle(primary ? Color.black : accent)
+            .background(primary ? accent : accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+    }
+}
+
 private struct MarkerLabel: View {
     let marker: SceneMarker
+    let accent: Color
     var selected = false
 
     var body: some View {
-        Label("\(marker.kind.label) \(SceneMarker.timeLabel(marker.seconds))", systemImage: marker.kind.symbol)
-            .font(.subheadline)
-            .padding(.horizontal, 10).frame(minHeight: 44)
-            .background(.white.opacity(selected ? 0.20 : 0.07), in: RoundedRectangle(cornerRadius: 8))
+        let color = marker.kind.tint(accent)
+        HStack(spacing: 7) {
+            Image(systemName: marker.kind.symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 24, height: 24)
+                .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(marker.kind.label).font(.caption2.weight(.semibold)).foregroundStyle(.primary)
+                Text(SceneMarker.timeLabel(marker.seconds)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 46)
+        .background(color.opacity(selected ? 0.18 : 0.055), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(color.opacity(selected ? 0.75 : 0.15)) }
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct RecordingTimeline: View {
+    private struct Group: Identifiable {
+        let id: Int
+        let x: CGFloat
+        var members: [Int]
+    }
+
     let metadata: RecordingMetadata
     let accent: Color
     var selected: Int? = nil
     var onSelect: ((Int) -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 5) {
             GeometryReader { proxy in
-                let inset: CGFloat = 9
+                let inset: CGFloat = 18
                 let width = max(0, proxy.size.width - 2 * inset)
-                let duration = max(1, metadata.duration)
-                let markerHeight = proxy.size.height - 13
-                let track = ZStack(alignment: .bottomLeading) {
-                    Capsule().fill(.white.opacity(0.25)).frame(height: 3)
-                    ForEach(Array(metadata.events.enumerated()), id: \.offset) { index, marker in
-                        let isSelected = selected == index
-                        Image(systemName: marker.kind.symbol)
-                            .font(.system(size: isSelected ? 16 : 11, weight: .bold))
-                            .foregroundStyle(isSelected ? Color.white : marker.kind.tint(accent))
-                            .position(x: inset + width * CGFloat(marker.seconds / duration), y: markerHeight)
-                            .zIndex(isSelected ? 1 : 0)
+                let groups = groupedMarkers(width: width, inset: inset)
+                let track = ZStack(alignment: .topLeading) {
+                    Path { path in
+                        path.move(to: CGPoint(x: inset, y: 36))
+                        path.addLine(to: CGPoint(x: inset + width, y: 36))
+                        for step in 0...8 {
+                            let x = inset + width * CGFloat(step) / 8
+                            path.move(to: CGPoint(x: x, y: 36))
+                            path.addLine(to: CGPoint(x: x, y: step.isMultiple(of: 4) ? 43 : 40))
+                        }
+                    }
+                    .stroke(.white.opacity(0.30), lineWidth: 1)
+                    ForEach(groups) { group in
+                        badge(for: group)
+                            .position(x: group.x, y: 21)
                     }
                 }
                 if let onSelect {
                     track.contentShape(Rectangle()).gesture(SpatialTapGesture().onEnded { tap in
-                        guard width > 0 else { return }
-                        let seconds = Double((tap.location.x - inset) / width) * duration
-                        guard let nearest = metadata.events.indices.min(by: {
-                            abs(metadata.events[$0].seconds - seconds) < abs(metadata.events[$1].seconds - seconds)
+                        guard let group = groups.min(by: {
+                            abs($0.x - tap.location.x) < abs($1.x - tap.location.x)
                         }) else { return }
-                        onSelect(nearest)
+                        let next = selected.flatMap { group.members.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+                        onSelect(group.members[next % group.members.count])
                     })
                 } else {
                     track
                 }
             }
-            .frame(height: onSelect == nil ? 23 : 44)
+            .frame(height: 44)
             HStack {
                 Text("0:00")
                 Spacer()
+                Text(SceneMarker.timeLabel(metadata.duration / 2))
+                Spacer()
                 Text(SceneMarker.timeLabel(metadata.duration))
             }
+            .padding(.horizontal, 12)
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.secondary)
         }
+        .padding(.bottom, 8)
+        .background(.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 10))
         .accessibilityHidden(true)
+    }
+
+    private func groupedMarkers(width: CGFloat, inset: CGFloat) -> [Group] {
+        let duration = max(1, metadata.duration)
+        var groups: [Group] = []
+        for (index, marker) in metadata.events.enumerated() {
+            let x = inset + width * CGFloat(marker.seconds / duration)
+            if let last = groups.indices.last, x - groups[last].x < 36 {
+                groups[last].members.append(index)
+            } else {
+                groups.append(Group(id: index, x: x, members: [index]))
+            }
+        }
+        return groups
+    }
+
+    private func badge(for group: Group) -> some View {
+        let active = selected.map { group.members.contains($0) } ?? false
+        let marker = metadata.events[active ? (selected ?? group.id) : group.id]
+        let color = marker.kind.tint(accent)
+        return VStack(spacing: 0) {
+            HStack(spacing: 3) {
+                Image(systemName: marker.kind.symbol).font(.system(size: 10, weight: .semibold))
+                if group.members.count > 1 {
+                    let count = group.members.count
+                    Text(count > 99 ? "99+" : String(count)).font(.system(size: 8, weight: .bold, design: .monospaced))
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(minWidth: 21, minHeight: 20)
+            .foregroundStyle(active ? Color.black : color)
+            .background(active ? color : Color(red: 0.13, green: 0.13, blue: 0.20), in: RoundedRectangle(cornerRadius: 5))
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(color.opacity(0.65)) }
+            Rectangle().fill(color.opacity(active ? 1 : 0.48)).frame(width: 1, height: 7)
+            Circle().fill(color).frame(width: 4, height: 4)
+        }
+        .zIndex(active ? 1 : 0)
     }
 }
 
@@ -363,17 +449,23 @@ private struct PlaybackScreen: View {
                         }
                     Text(request.recording.title).font(.headline)
                     if !metadata.events.isEmpty {
-                        Text("シーンマーカー").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        HStack {
+                            Text("シーンマーカー").font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            if let position {
+                                Text(SceneMarker.timeLabel(position)).font(.subheadline.monospacedDigit()).foregroundStyle(accent)
+                                    .accessibilityLabel("指定位置 \(SceneMarker.timeLabel(position))")
+                            }
+                        }
                         RecordingTimeline(metadata: metadata, accent: accent, selected: selected, onSelect: choose)
                         ScrollViewReader { scroll in
                             ScrollView(.horizontal) {
                                 HStack(spacing: 7) {
                                     ForEach(Array(metadata.events.enumerated()), id: \.offset) { index, marker in
                                         Button { choose(index) } label: {
-                                            MarkerLabel(marker: marker, selected: index == selected)
+                                            MarkerLabel(marker: marker, accent: accent, selected: index == selected)
                                         }
                                         .buttonStyle(.plain)
-                                        .foregroundStyle(marker.kind.tint(accent))
                                         .accessibilityAddTraits(index == selected ? .isSelected : [])
                                         .id(index)
                                     }
@@ -389,11 +481,11 @@ private struct PlaybackScreen: View {
                     } else {
                         Text("イベント記録なし").font(.caption).foregroundStyle(.secondary)
                     }
-                    if let position {
-                        Text("指定位置 \(SceneMarker.timeLabel(position))").font(.caption).foregroundStyle(.secondary)
-                    }
                     if let external = request.recording.youtubeURL(seconds: position) {
-                        Link("YouTube で開く", destination: external)
+                        Link(destination: external) {
+                            PlaybackButtonLabel("YouTube で開く", icon: "arrow.up.right", accent: accent)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .frame(maxWidth: 850)
