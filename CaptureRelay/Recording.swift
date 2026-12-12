@@ -69,9 +69,16 @@ struct RecordingMetadata: Decodable {
 }
 
 struct Recording: Identifiable {
+    enum Visibility: String {
+        case privateVideo = "private", unlisted
+
+        var label: String { self == .unlisted ? "限定公開" : "非公開" }
+    }
+
     let id: String
     let title: String
     let metadata: RecordingMetadata
+    let visibility: Visibility
 
     static func validID(_ id: String) -> Bool {
         id.utf8.count == 11 && id.utf8.allSatisfy {

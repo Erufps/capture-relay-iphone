@@ -97,7 +97,7 @@ final class LibraryModel: ObservableObject {
         recordings = result.recordings
         channel = result.channel
         connected = true
-        message = result.recordings.isEmpty ? "同期済みの非公開録画はまだありません。" : ""
+        message = result.recordings.isEmpty ? "同期済みの録画はまだありません。" : ""
     }
 
     private func run(_ operation: () async throws -> Void) async {
@@ -138,7 +138,7 @@ struct LibraryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if model.connected {
-                        Text("\(model.channel) · 非公開 \(model.recordings.count) 件")
+                        Text("\(model.channel) · 録画 \(model.recordings.count) 件")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else {
                         Button("Google に接続") { Task { await model.connect() } }
@@ -201,7 +201,7 @@ private struct RecordingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Text(recording.title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text("\(metadata.game) · \(metadata.recorded.replacingOccurrences(of: "T", with: " "))")
+            Text("\(recording.visibility.label) · \(metadata.game) · \(metadata.recorded.replacingOccurrences(of: "T", with: " "))")
                 .font(.caption).foregroundStyle(.secondary)
             if let url = recording.youtubeURL() {
                 Link(destination: url) { Label("YouTube で再生", systemImage: "play.fill") }

@@ -1,6 +1,6 @@
 # Capture Relay iPhone版
 
-iOS 17以降のiPhone向けのSwiftUIアプリです。Windows版がYouTubeに同期した非公開録画を取得し、ゲーム別に絞り込めます。キルなどのイベントを選ぶと、再生時刻を指定して公式YouTubeを開きます。同期済みの録画を取得する際はWindows PCの電源やGitHub Pagesを必要としません。
+iOS 17以降のiPhone向けのSwiftUIアプリです。Windows版がYouTubeに同期した非公開・限定公開の録画を取得し、ゲーム別に絞り込めます。キルなどのイベントを選ぶと、再生時刻を指定して公式YouTubeを開きます。同期済みの録画を取得する際はWindows PCの電源やGitHub Pagesを必要としません。
 
 ## Macで準備する
 
@@ -13,7 +13,7 @@ iOS 17以降のiPhone向けのSwiftUIアプリです。Windows版がYouTubeに�
 1. Xcodeの **Settings → Accounts** でApple Accountにサインインします。アプリターゲットの **Signing & Capabilities** で自分のTeamを指定し、自動署名を有効にします。
 2. iPhoneをMacにつなぎ、必要に応じて信頼とデベロッパモードを許可します。Xcodeの実行先にiPhoneを選んで **Run** を押します。無料のPersonal Teamで自分の端末に試験導入できます。プロビジョニングプロファイルは7日で期限が切れ、その後は再ビルド・再インストールが必要になります。 [AppleのPersonal Team案内](https://developer.apple.com/help/account/basics/about-your-developer-account/)
 3. iPhoneでCapture Relayを開き **Google に接続** を押します。Windows版で使ったチャンネルのGoogleアカウントを選び、YouTube読み取りを許可します。
-4. 同期済みの非公開録画が表示されること、ゲームで絞り込めること、公式YouTubeで通常再生と時刻指定再生ができることを確認します。次にPCをシャットダウンし、iPhone側で一覧を更新して同じ確認を行います。
+4. 同期済みの非公開・限定公開の録画が表示されること、ゲームで絞り込めること、公式YouTubeで通常再生と時刻指定再生ができることを確認します。次にPCをシャットダウンし、iPhone側で一覧を更新して同じ確認を行います。
 
 TestFlightやApp Storeで配布する場合は、Apple Developer Programへの登録と配布手続きが必要です。 [Appleの登録案内](https://developer.apple.com/help/account/membership/program-enrollment/)
 

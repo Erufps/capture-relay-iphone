@@ -113,10 +113,11 @@ struct YouTubeLibrary {
                     "videos", ["part": "snippet,status", "id": ids.joined(separator: ",")], token: token
                 )
                 for video in videos.items ?? [] {
-                    guard video.status?.privacyStatus == "private", Recording.validID(video.id),
+                    guard let status = video.status, let visibility = Recording.Visibility(rawValue: status.privacyStatus),
+                          Recording.validID(video.id),
                           let details = video.snippet, details.channelId == channel.id,
                           let metadata = RecordingMetadata.extract(from: details.description) else { continue }
-                    recordings[video.id] = Recording(id: video.id, title: details.title, metadata: metadata)
+                    recordings[video.id] = Recording(id: video.id, title: details.title, metadata: metadata, visibility: visibility)
                 }
             }
             pageToken = page.nextPageToken
